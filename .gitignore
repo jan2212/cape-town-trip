@@ -1,0 +1,8 @@
+# Allowlist: this repo is public, so nothing is committed unless it is named here.
+/*
+!/.gitignore
+!/README.md
+!/package.json
+!/docs/
+!/tools/
+!/apps-script/
