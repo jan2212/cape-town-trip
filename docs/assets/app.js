@@ -69,6 +69,11 @@ async function deriveRaw(pass, kdf) {
   const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pass), 'PBKDF2', false, ['deriveBits']);
   return crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: b64(kdf.salt), iterations: kdf.iter }, base, 256);
 }
+// The password unlocks the site key, which is the same key Google sign-in hands out.
+async function keyFromPassword(typed, b) {
+  const raw = await deriveRaw(typed.toLowerCase().replace(/[^a-z0-9]/g, ''), b.kdf);
+  return crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(b.lock.iv) }, await importKey(raw), b64(b.lock.ct));
+}
 const importKey = (raw) => crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt']);
 async function openBundle(bundle, key) {
   const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(bundle.iv) }, key, b64(bundle.ct));
@@ -471,14 +476,14 @@ const googleOn = () => Boolean(state.auth.googleClientId && state.auth.keyEndpoi
 function lockScreen(msg = '') {
   const g = googleOn();
   clearMaps();
-  app.innerHTML = `<main class="lock"><div class="lock-card"><h1>CPT</h1><p>${g ? 'Private family trip. Sign in with your Google account.' : 'Private family trip. Enter the passphrase to open it.'}</p>
+  app.innerHTML = `<main class="lock"><div class="lock-card"><h1>CPT</h1><p>${g ? 'Private family trip. Sign in with Google, or type the three-word password.' : 'Private family trip. Type the three-word password to open it.'}</p>
     ${g ? '<div class="gsi" id="gsi"></div>' : ''}<p class="lock-error" role="alert">${h(msg)}</p>
-    <details ${g ? '' : 'open'}><summary>${g ? 'Use the backup passphrase' : 'Passphrase'}</summary><form class="lock-form" id="unlock"><label class="sr-only" for="pass">Passphrase</label><input id="pass" type="password" autocomplete="current-password" placeholder="Passphrase" required><button class="btn white" type="submit">Open</button></form></details>
+    <details open><summary>${g ? 'Or use the password' : 'Password'}</summary><form class="lock-form" id="unlock"><label class="sr-only" for="pass">Password</label><input id="pass" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="three words" required><button class="btn white" type="submit">Open</button></form></details>
   </div></main><div class="toast" id="toast" role="status"></div>`;
   document.getElementById('unlock').addEventListener('submit', async (e) => {
     e.preventDefault();
     const btn = e.target.querySelector('button'); btn.disabled = true; btn.textContent = 'Opening…';
-    try { await unlock(await deriveRaw(document.getElementById('pass').value.trim(), state.bundle.kdf)); } catch { lockScreen('That passphrase didn\'t work. Check spelling and capitals.'); }
+    try { await unlock(await keyFromPassword(document.getElementById('pass').value, state.bundle)); } catch { lockScreen('That password didn\'t work. Check the spelling of each word.'); }
   });
   if (g) setupGoogle();
 }
@@ -627,7 +632,7 @@ async function boot() {
   const saved = load(STORE.key, null);
   if (!saved) { lockScreen(); return; }
   let key, data;
-  try { key = await importKey(b64(saved)); data = await openBundle(state.bundle, key); } catch { localStorage.removeItem(STORE.key); lockScreen('The site key has changed. Please sign in again.'); return; }
+  try { key = await importKey(b64(saved)); data = await openBundle(state.bundle, key); } catch { localStorage.removeItem(STORE.key); lockScreen('The password has changed. Please open the app with the new one.'); return; }
   start(key, data);
 }
 boot();
